@@ -75,6 +75,17 @@ tfoot td{font-weight:700;background:var(--bg)}
 .pin-overlay .err{color:var(--exp);font-size:14px;min-height:20px;text-align:center}
 .search{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx);font-family:inherit;font-size:15px;margin-bottom:10px}
 .hide-money .money{filter:blur(6px);user-select:none}
+.dh{font-size:18px;margin:6px 0 10px;text-align:center}
+.dcard{text-align:right;margin-bottom:10px;padding:12px}
+.dcard.paid{opacity:.6}
+.dtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dname{font-size:20px;font-weight:700}
+.dbal{font-size:20px;font-weight:700}
+.drow{display:flex;gap:6px;margin-top:10px}
+.drow button{flex:1;padding:12px 6px;font-size:15px}
+.drow button.big{flex:0 0 64px;font-size:24px;background:var(--pri);color:var(--priTx);border-color:var(--pri)}
+.nrow{display:flex;gap:8px;align-items:center}
+.nrow button{flex:0 0 52px;font-size:22px;padding:8px}
 @media print{
   .bar,.chips,.menu,.fab,.note,.seg,.search{display:none!important}
   body{background:#fff;color:#000}
@@ -194,6 +205,7 @@ function cards(){
 
 function menuBar(){
   return `<div class="menu">
+    <button data-act="debts">📒 الديون</button>
     <button data-act="export">💾 تصدير</button>
     <button data-act="import">📥 استيراد</button>
     <button data-act="undo">↶ تراجع</button>
@@ -232,8 +244,9 @@ function render(){
     <div class="seg"><button data-act="v" data-v="month" class="${S.v==='month'?'on':''}">الشهر</button>
     <button data-act="v" data-v="year" class="${S.v==='year'?'on':''}">السنة</button>
     <button data-act="today">اليوم</button></div></div>`;
-  h+=menuBar();
-  if(S.v==='month'){
+  if(S.v==='debts'){h=debtsHTML()}else{h+=menuBar()}
+  if(S.v==='debts'){}
+  else if(S.v==='month'){
     h+='<div class="chips">'+MON.map((n,i)=>`<button data-act="m" data-m="${i}" class="${i===S.m?'on':''}">${n}</button>`).join('')+'</div>';
     h+=cards()+chartHTML();
     h+=`<input class="search" placeholder="🔍 بحث في الملاحظات (اكتب كلمة)" value="${S.search}" id="searchBox">`;
@@ -311,12 +324,18 @@ app.addEventListener('click',ev=>{
   else if(a==='print')window.print();
   else if(a==='pin')openPinModal();
   else if(a==='branches')openBranchesModal();
+  else if(a==='debts'){S.v='debts';S.search=''}
+  else if(a==='back'){S.v='month';S.search=''}
+  else if(a==='dadd')openDebtAdd();
+  else if(a==='dtx')openDebtTx(b.dataset.id,+b.dataset.s);
+  else if(a==='dspeak')speakDebt(b.dataset.id);
+  else if(a==='dhist')openDebtHist(b.dataset.id);
   else if(a==='theme'){
     const cur=document.documentElement.dataset.theme;
     document.documentElement.dataset.theme=cur==='dark'?'light':'dark';
     render();
   }
-  if(['y','v','m','open','today','hide','theme'].includes(a))render();
+  if(['y','v','m','open','today','hide','theme','debts','back'].includes(a))render();
   if(a==='today'){const r=document.querySelector('tr.today');if(r)r.scrollIntoView({block:'center'})}
 });
 
@@ -379,6 +398,7 @@ function saveCats(k){
 
 /* ========== إدخال سريع ========== */
 document.getElementById('fab').addEventListener('click',()=>{
+  if(S.v==='debts'){openDebtAdd();return}
   const todayK=K(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
   openModal(`<h3>⚡ إدخال سريع</h3>
     <label>التاريخ</label><input type="date" id="qk" value="${todayK}">
@@ -498,6 +518,103 @@ function delBranch(id){
   if(!confirm('حذف الفرع بكل بياناته؟'))return;
   delete SETTINGS.branches[id];delete D[id];
   if(S.branch===id)S.branch=Object.keys(SETTINGS.branches)[0]||'main';
+  saveAll();closeModal();render();
+}
+
+/* ========== الديون (اللي يطلبونا) ========== */
+function DB(){const b=B();return b._debts||(b._debts=[])}
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bal=x=>Math.round(x.tx.reduce((t,o)=>t+(+o.a||0),0)*100)/100;
+const todayStr=()=>{const t=new Date();return K(t.getFullYear(),t.getMonth(),t.getDate())};
+function debtsHTML(){
+  const q=S.search.trim().toLowerCase();
+  const all=DB().map(x=>({x,b:bal(x)}));
+  const total=all.reduce((t,o)=>t+Math.max(o.b,0),0);
+  const cnt=all.filter(o=>o.b>0.005).length;
+  const list=all.filter(o=>!q||o.x.name.toLowerCase().includes(q)).sort((a,b)=>b.b-a.b);
+  let h=`<div class="bar"><button data-act="back">→ رجوع</button><button data-act="dadd" class="on">➕ دين جديد</button></div>
+  <h2 class="dh">📒 اللي يطلبونا (ديون علينا)</h2>
+  <div class="cards2"><div class="card"><small>مجموع المطلوب منا</small><strong class="neg money">${fmt(total)}</strong></div>
+  <div class="card"><small>عدد الأشخاص</small><strong>${cnt}</strong></div></div>
+  <input class="search" id="searchBox" placeholder="🔍 بحث بالاسم" value="${esc(S.search)}">`;
+  if(!list.length)h+='<p class="note">ما فيه ديون مسجلة. اضغط ➕ دين جديد.</p>';
+  list.forEach(({x,b})=>{
+    const open=b>0.005;
+    h+=`<div class="card dcard${open?'':' paid'}">
+      <div class="dtop"><div class="dname">${esc(x.name)}</div><div class="dbal ${open?'neg':'pos'} money">${open?fmt(b):'مسدَّد ✓'}</div></div>
+      ${x.note?`<small>${esc(x.note)}</small>`:''}
+      <div class="drow">
+        <button class="big" data-act="dspeak" data-id="${x.id}" title="اقرأ">🔊</button>
+        <button data-act="dtx" data-s="-1" data-id="${x.id}">✓ سدّدنا</button>
+        <button data-act="dtx" data-s="1" data-id="${x.id}">➕ زيادة</button>
+        <button data-act="dhist" data-id="${x.id}">📜</button>
+      </div></div>`;
+  });
+  return h;
+}
+function speak(t){
+  if(!('speechSynthesis' in window)){toast('جهازك ما يدعم القراءة بالصوت');return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);u.lang='ar-SA';u.rate=.9;
+  const v=speechSynthesis.getVoices().find(v=>/^ar/i.test(v.lang));
+  if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+function speakDebt(id){
+  const x=DB().find(o=>o.id===id);if(!x)return;
+  const b=bal(x);
+  speak(b>0.005?x.name+'، يطلبنا '+b:x.name+'، مسدَّد');
+}
+function dictate(id){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){toast('جهازك ما يدعم الكتابة بالصوت. استخدم الميكروفون اللي بالكيبورد');return}
+  const r=new SR();r.lang='ar-IQ';r.interimResults=false;
+  r.onresult=e=>{document.getElementById(id).value=e.results[0][0].transcript};
+  r.onerror=()=>toast('ما قدرت أسمع، جرّب مرة ثانية');
+  r.start();toast('🎤 تكلّم الحين...');
+}
+function openDebtAdd(){
+  openModal(`<h3>➕ دين جديد (يطلبنا)</h3>
+    <label>الاسم</label>
+    <div class="nrow"><input id="dName" placeholder="مثلاً: أبو عباس خير"><button onclick="dictate('dName')" title="اكتب بالصوت">🎤</button></div>
+    <label>المبلغ</label><input id="dAmt" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+    <label>ملاحظة (اختياري)</label><input id="dNote" placeholder="...">
+    <div class="row"><button onclick="saveDebt()">حفظ</button><button onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveDebt(){
+  const name=document.getElementById('dName').value.trim();
+  const a=parseFloat(document.getElementById('dAmt').value)||0;
+  const note=document.getElementById('dNote').value.trim();
+  if(!name){toast('اكتب الاسم');return}
+  if(a<=0){toast('اكتب المبلغ');return}
+  DB().push({id:'d'+Date.now(),name,note,tx:[{a,d:todayStr()}]});
+  saveAll();closeModal();render();toast('تمت الإضافة ✓');
+}
+function openDebtTx(id,s){
+  const x=DB().find(o=>o.id===id);if(!x)return;
+  openModal(`<h3>${s<0?'✓ تسديد لـ ':'➕ زيادة على '}${esc(x.name)}</h3>
+    <p style="font-size:14px;color:var(--mut)">المتبقي: ${fmt(bal(x))}</p>
+    <label>المبلغ</label><input id="dtA" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+    <div class="row"><button onclick="saveDebtTx('${id}',${s})">حفظ</button><button onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveDebtTx(id,s){
+  const x=DB().find(o=>o.id===id);if(!x)return;
+  const a=parseFloat(document.getElementById('dtA').value)||0;
+  if(a<=0){toast('اكتب المبلغ');return}
+  x.tx.push({a:s*a,d:todayStr()});
+  saveAll();closeModal();render();toast('تم الحفظ ✓');
+}
+function openDebtHist(id){
+  const x=DB().find(o=>o.id===id);if(!x)return;
+  const rows=x.tx.slice().reverse().map(o=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${o.d}</span><b class="${o.a>0?'neg':'pos'}">${o.a>0?'+':'−'} ${fmt(Math.abs(o.a))}</b></div>`).join('');
+  openModal(`<h3>📜 ${esc(x.name)}</h3>${rows}
+    <p style="font-size:14px">المتبقي: <b>${fmt(bal(x))}</b></p>
+    <div class="row"><button style="color:var(--exp)" onclick="delDebt('${id}')">🗑️ حذف</button><button onclick="closeModal()">إغلاق</button></div>`);
+}
+function delDebt(id){
+  if(!confirm('حذف هذا الشخص وكل سجله؟'))return;
+  const a=DB();const i=a.findIndex(o=>o.id===id);
+  if(i>=0)a.splice(i,1);
   saveAll();closeModal();render();
 }
 
